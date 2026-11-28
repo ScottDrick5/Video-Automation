@@ -264,6 +264,10 @@ Run it again if you add or remove caption presets.
 The title (Zilla Slab) and arrow (Montserrat) are drawn by your Mac, so both fonts must be installed (they are
 if Camtasia could use them). Double-click `premiere-plugin/helper/Preview Title and Arrow.command`: it opens a
 picture of the title and arrow on a plain background. Run it again for another random arrow colour.
+A long title wraps onto more lines (balanced, so no lonely last word) instead of running off the sides: phones crop
+the sides of the video, so lines stay within `titleMaxWidth` (880 px). The title block stays centred at 530 px from
+the top, moving up if it gets tall so it never reaches the captions (`titleMaxBottom`, 700). To try a title, type
+it after the command: `bash "Preview Title and Arrow.command" "The Diagnosis Everyone Missed"`.
 If something should be bigger, smaller or moved, tell Claude; the numbers can be changed in
 `/Users/Shared/VidAuto/overlay-style.json` without rebuilding anything.
 

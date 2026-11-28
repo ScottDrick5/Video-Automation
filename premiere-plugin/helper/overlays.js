@@ -17,10 +17,13 @@ const H = 1920;
 const STYLE = {
   titleFont: "Zilla Slab",
   titleWeight: "Bold", // tried first; falls back to SemiBold, Medium, Regular
-  titleSize: 70, // largest size; long titles shrink so the widest line fits titleMaxWidth
-  titleMaxWidth: 1000,
+  titleSize: 70,
+  titleMaxWidth: 880, // a long title wraps onto more lines to stay this wide (phones crop the sides of the video:
+  //                     about 60 px each side on a tall screen, so 880 stays fully in view)
   titleLineHeight: 1.16,
-  titleCenterY: 530, // middle of the three lines, from the top
+  titleCenterY: 530, // middle of the title block (AITA, the title's lines, the part), from the top
+  titleMaxBottom: 700, // the block never reaches below this (the captions are underneath): it moves up instead
+  titleMinTop: 200, // ...nor above this (the app's own buttons are up there): it shrinks instead
   titleOutline: 3.5, // outline thickness in pixels
   titleOutlineColor: "#222222",
   titleColor: "#FFFFFF",
@@ -123,23 +126,81 @@ function drawLine(text, f, cx, cy, fill, outline) {
   str.drawAtPointWithAttributes(origin, attrs(f, fill));
 }
 
-function drawTitle(lines, st, path) {
+// BEGIN pure title layout (no drawing: tested by tests/overlays.test.js)
+
+// Break a title into the fewest lines that each fit maxWidth, and as even as possible (so a long title doesn't end
+// with one lonely word). width(text) measures a line.
+function wrapTitle(title, width, maxWidth) {
+  const words = String(title).split(/\s+/).filter(Boolean);
+  if (words.length < 2) return [words.join(" ")];
+  const n = words.length;
+  const w = (i, j) => width(words.slice(i, j).join(" ")); // words i .. j-1
+  // the fewest lines that fit (a word wider than maxWidth stays alone on its line)
+  let lines = 1;
+  let start = 0;
+  for (let i = 1; i <= n; i++) {
+    if (i - start > 1 && w(start, i) > maxWidth) {
+      lines++;
+      start = i - 1;
+    }
+  }
+  if (lines === 1) return [words.join(" ")];
+  // the evenest split into that many lines: the narrowest widest line first, then the least ragged
+  const best = [];
+  for (let k = 0; k <= lines; k++) best.push(new Array(n + 1).fill(null));
+  best[0][0] = { max: 0, sq: 0, starts: [] };
+  for (let k = 1; k <= lines; k++) {
+    for (let j = k; j <= n; j++) {
+      for (let p = k - 1; p < j; p++) {
+        const prev = best[k - 1][p];
+        if (!prev) continue;
+        const lw = w(p, j);
+        const cand = { max: Math.max(prev.max, lw), sq: prev.sq + lw * lw, starts: prev.starts.concat([p]) };
+        const cur = best[k][j];
+        if (!cur || cand.max < cur.max - 0.5 || (Math.abs(cand.max - cur.max) <= 0.5 && cand.sq < cur.sq)) best[k][j] = cand;
+      }
+    }
+  }
+  const starts = best[lines][n].starts;
+  return starts.map((from, i) => words.slice(from, i + 1 < starts.length ? starts[i + 1] : n).join(" "));
+}
+
+// Where each line's middle goes (px from the top) for a block of `count` lines `pitch` apart: centred on `center`,
+// moved up if it would reach below `maxBottom`.
+function titleLayout(count, pitch, center, maxBottom) {
+  const mid = Math.min(center, maxBottom - (count * pitch) / 2);
+  return Array.from({ length: count }, (_, i) => mid + (i - (count - 1) / 2) * pitch);
+}
+
+// END pure title layout
+
+// "AITA", the title (wrapped to fit), and "(Part 1)". Returns { size, lines }.
+function drawTitle(title, label, st, path) {
   let size = st.titleSize;
   let f = font(st.titleFont, st.titleWeight, size);
-  const widest = Math.max(...lines.map((l) => textWidth(l, f)));
-  if (widest > st.titleMaxWidth) {
-    size = Math.floor((size * st.titleMaxWidth) / widest);
+  const measure = (text) => textWidth(text, f);
+  // a single word wider than the allowed width can't wrap: make the letters smaller until it fits
+  const longest = Math.max(...String(title).split(/\s+/).map(measure));
+  if (longest > st.titleMaxWidth) {
+    size = Math.floor((size * st.titleMaxWidth) / longest);
+    f = font(st.titleFont, st.titleWeight, size);
+  }
+  let lines = [];
+  for (let tries = 0; tries < 4; tries++) {
+    lines = ["AITA", ...wrapTitle(title, measure, st.titleMaxWidth), `(${label})`];
+    const room = st.titleMaxBottom - st.titleMinTop;
+    const need = lines.length * size * st.titleLineHeight;
+    if (need <= room || size <= 36) break;
+    size = Math.max(36, Math.floor((size * room) / need)); // too many lines for the space: smaller letters
     f = font(st.titleFont, st.titleWeight, size);
   }
   const pitch = size * st.titleLineHeight;
   const c = canvas();
   const outline = { px: st.titleOutline, color: hex(st.titleOutlineColor) };
-  lines.forEach((line, i) => {
-    const cy = st.titleCenterY + (i - (lines.length - 1) / 2) * pitch;
-    drawLine(line, f, W / 2, cy, hex(st.titleColor), outline);
-  });
+  const mids = titleLayout(lines.length, pitch, st.titleCenterY, st.titleMaxBottom);
+  lines.forEach((line, i) => drawLine(line, f, W / 2, mids[i], hex(st.titleColor), outline));
   save(c, path);
-  return size;
+  return { size, lines: lines.length };
 }
 
 function drawArrow(color, st, path) {
@@ -208,9 +269,9 @@ function run(argv) {
     if (!job) return `error: can't read ${argv[0]}`;
     const st = Object.assign({}, STYLE, readJson("/Users/Shared/VidAuto/overlay-style.json") || {}, job.style || {});
     $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(job.outDir, true, $(), null);
-    let size = 0;
+    let drawn = { size: 0, lines: 0 };
     job.labels.forEach((label, i) => {
-      size = drawTitle(["AITA", job.title, `(${label})`], st, `${job.outDir}/title-${i + 1}.png`);
+      drawn = drawTitle(job.title, label, st, `${job.outDir}/title-${i + 1}.png`);
     });
     drawArrow(job.color, st, `${job.outDir}/arrow.png`);
     if (job.preview) {
@@ -225,7 +286,7 @@ function run(argv) {
       }
       save(c, `${job.outDir}/preview.png`);
     }
-    return `ok: ${job.labels.length} title picture(s) at ${size}px and the arrow`;
+    return `ok: ${job.labels.length} title picture(s) at ${drawn.size}px (${drawn.lines} lines) and the arrow`;
   } catch (e) {
     return "error: " + (e.message || e);
   }
