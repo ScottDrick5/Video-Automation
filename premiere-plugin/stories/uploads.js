@@ -1018,14 +1018,18 @@ function fbSetDate(id, ms) {
       let heading = null;
       let hb = null;
       let headingText = "";
+      const cb = cal.getBoundingClientRect();
+      const gap = (b) => Math.abs((b.top + b.bottom) / 2 - cb.top) + Math.max(0, cb.left - b.right, b.left - cb.right) * 3;
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n && !heading; n = walker.nextNode()) {
+      let bestGap = Infinity;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const t = (n.data || "").replace(/\\s+/g, " ").trim();
         if (!MONTH_YEAR.test(t) || !n.parentElement || !vis(n.parentElement)) continue;
         const range = document.createRange();
         range.selectNodeContents(n);
         const b = range.getBoundingClientRect();
-        if (b.width > 0 && b.height > 0) { heading = n.parentElement; hb = b; headingText = t; }
+        // the heading that is nearest to the day grid (not some other "November 2026" on the page)
+        if (b.width > 0 && b.height > 0 && gap(b) < bestGap) { bestGap = gap(b); heading = n.parentElement; hb = b; headingText = t; }
       }
       if (!heading) {
         // the month and the year in separate pieces ("November" and "2026"): the smallest element holding both
@@ -1049,7 +1053,7 @@ function fbSetDate(id, ms) {
           const months = [...document.querySelectorAll("*")].filter((e) => vis(e) && (e.textContent || "").length < 40 &&
             /(January|February|March|April|May|June|July|August|September|October|November|December)/.test(e.textContent || "")).slice(0, 8)
             .map((e) => e.tagName.toLowerCase() + "[" + String(e.className).slice(0, 20) + "]:" + (e.textContent || "").trim().slice(0, 25));
-          return JSON.stringify({ r: "no month heading to find the arrows by; elements showing a month: " + months.join(" | "), shown });
+          return JSON.stringify({ r: "no month heading to find the arrows by; elements showing a month: " + months.join(" | "), shown, typeIt: true });
         }
         const row = (hb.top + hb.bottom) / 2;
         const small = (e, slack) => {
@@ -1069,7 +1073,8 @@ function fbSetDate(id, ms) {
             return e.tagName.toLowerCase() + (e.getAttribute("aria-label") ? "[" + e.getAttribute("aria-label") + "]" : "") + ":" +
               say(e).slice(0, 5) + "@" + Math.round(b.left) + "," + Math.round(b.top) + " " + Math.round(b.width) + "x" + Math.round(b.height);
           });
-          return JSON.stringify({ r: "no month arrow found beside the heading; small things near it: " + seen.join(" | "), shown });
+          const rc = (b) => Math.round(b.left) + "," + Math.round(b.top) + " " + Math.round(b.width) + "x" + Math.round(b.height);
+          return JSON.stringify({ r: "no month arrow found beside the heading (heading at " + rc(hb) + ", day grid at " + rc(cb) + "); small things near it: " + seen.join(" | "), shown, typeIt: true });
         }
         arrow.setAttribute("data-vidauto", "nav");
         return JSON.stringify({ r: "nav", dir, shown });
@@ -1094,6 +1099,21 @@ function fbSetDate(id, ms) {
       realClick(id, ['[data-vidauto="nav"]'], `the calendar's ${res.dir > 0 ? "next" : "previous"}-month arrow`);
       nap(1.2);
       continue;
+    }
+    if (res.typeIt) {
+      // no arrow to press: type the date into the date box instead (month/day/year)
+      const typed = `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}/${d.getFullYear()}`;
+      log(`  couldn't find the month arrow; typing the date ${typed} instead`);
+      for (let k = 0; k < 2; k++) {
+        realClick(id, ['[data-vidauto="date"]'], "the date box");
+        nap(0.6);
+        keys.keystroke("a", { using: "command down" });
+        keys.keystroke(typed);
+        nap(0.6);
+        keys.keyCode(36); // Return
+        nap(1.5);
+        if (sameDay(fbWhen(id).date, ms)) return;
+      }
     }
     if (res.r !== "found") throw new Error(`Couldn't pick ${U.studioDate(ms)} in the calendar (${res.r}${res.shown ? ", it shows " + res.shown : ""})${dump(id)}`);
     realClick(id, ['[data-vidauto="day"]'], `${U.studioDate(ms)} in the calendar`);
@@ -1714,7 +1734,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 11-29b, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 11-29c, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
