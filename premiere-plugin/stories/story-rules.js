@@ -113,6 +113,28 @@ function withoutPageLabels(text) {
   return String(text).split(/\n/).filter((l) => !PAGE_LABEL.test(l.trim())).join("\n");
 }
 
+// ChatGPT sometimes adds its own notes to a title: "(best overall)", a star or arrow, or why it likes it ("... because
+// it's short"). They aren't part of the title.
+const NOTE_WORDS = /\b(best|favou?rite|pick|top|strongest|recommended|winner|choice|overall|catchy|catchiest|shortest|punchy|punchiest|hook|keeper)\b/i;
+function stripNotes(text) {
+  let t = String(text);
+  // an arrow points at a note: drop it and everything after it
+  t = t.replace(/\s*(?:\u2190|\u2192|<-+|-+>|\u2B05|\u27A1|\u{1F448}|\u{1F449})[\s\S]*$/u, "");
+  // stars, ticks and other marker symbols
+  t = t.replace(/[\u2B50\u{1F31F}\u2705\u2714\u2611\u{1F525}\u{1F4A5}\u{1F3C6}\uFE0F]/gu, " ");
+  // notes in brackets at the end: "(best overall)", "[my pick]"
+  for (let i = 0; i < 3; i++) {
+    const next = t.replace(/\s*[(\[][^()\[\]]*[)\]]\s*$/, (m) => (NOTE_WORDS.test(m) ? "" : m));
+    if (next === t) break;
+    t = next;
+  }
+  // a reason after the title: "... because it's short", "... - my favorite", "... \u2014 because it hooks" (only when what's
+  // left is still a title of at least two words)
+  const cut = t.match(/\s+(?:because|since|as)\s+(?:it|it's|it\u2019s|this|that|the|they|its)\b|\s+[\u2014\u2013-]+\s+(?=[\s\S]*\b(?:because|best|favou?rite|pick|strongest|short|catchy)\b)/i);
+  if (cut && cut.index > 0 && wordCount(t.slice(0, cut.index)) >= 2) t = t.slice(0, cut.index);
+  return t.replace(/\s+/g, " ").replace(/[\s,\u2013\u2014-]+$/, "").trim(); // (a trailing ":" stays: it marks a heading)
+}
+
 // A title from ChatGPT's answer: first real line, without quotes, numbering, "Title:" or markdown.
 // Lines ending in ":" are headings ("Here are a few options:"), not titles.
 function cleanTitle(reply) {
@@ -124,6 +146,7 @@ function cleanTitle(reply) {
       .replace(/^(best\s+)?title\s*[:\-–]\s*/i, "")
       .replace(/^["“'‘]+|["”'’]+$/g, "")
       .trim();
+    line = stripNotes(line).replace(/^["“'‘]+|["”'’]+$/g, "").trim();
     if (line && !/:$/.test(line) && wordCount(line) <= 12) return line;
   }
   return null;

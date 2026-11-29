@@ -123,3 +123,24 @@ test("the top stories go to Friday, Saturday and Monday, the rest in calendar or
   assert.deepStrictEqual(r.bestDaysFirst(["11-15-26", "11-16-26", "11-17-26", "11-20-26", "11-21-26"]), ["11-20-26", "11-21-26", "11-16-26", "11-15-26", "11-17-26"]);
   assert.deepStrictEqual(r.bestDaysFirst(["11-11-26", "11-12-26"]), ["11-11-26", "11-12-26"]);
 });
+
+test("ChatGPT's own notes are never part of the title", () => {
+  // the star-marked line with a note after it
+  assert.strictEqual(r.favoriteTitle("1. Left Behind in Europe\n2. Dial Back My Brother? \u2B50 (best overall)\n3. Not My Brother"), "Dial Back My Brother?");
+  // the "my top pick" sentence with its reason running on
+  assert.strictEqual(r.favoriteTitle("My top pick would be Unmarried and Unwelcome because it's short, clear and emotionally loaded."), "Unmarried and Unwelcome");
+  assert.strictEqual(r.favoriteTitle("I'd go with Unmarried and Unwelcome because it's short."), "Unmarried and Unwelcome");
+  // notes after a dash or an arrow, in brackets, or with symbols
+  assert.strictEqual(r.cleanTitle("She Faked My Mistakes \u2014 my favorite"), "She Faked My Mistakes");
+  assert.strictEqual(r.cleanTitle("She Faked My Mistakes \u2190 best one"), "She Faked My Mistakes");
+  assert.strictEqual(r.cleanTitle("The Baby That Broke Him [my pick]"), "The Baby That Broke Him");
+  assert.strictEqual(r.cleanTitle("\u2705 Pregnancy vs. Wedding \u{1F525}"), "Pregnancy vs. Wedding");
+  assert.strictEqual(r.cleanTitle("Title: The AI Backfire (top pick)"), "The AI Backfire");
+});
+
+test("real titles are left alone", () => {
+  for (const t of ["Left Behind in Europe", "Dial Back My Brother?", "Pregnancy vs. Wedding", "She's Out of His League?", "I Said No - Now She's Furious",
+    "Not Because It Was Short", "He Left Because I Cried", "The Wedding (That Never Happened)", "Because He Lied"]) {
+    assert.strictEqual(r.cleanTitle(t), t, t);
+  }
+});

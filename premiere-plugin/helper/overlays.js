@@ -34,7 +34,8 @@ const STYLE = {
   arrowLeft: 273,
   arrowShaftRight: 745,
   arrowTip: 915,
-  arrowCenterY: 1016, // level with the profile picture on TikTok's right side
+  arrowCenterY: 996, // beside the profile picture on TikTok's right side (nudged 20 px up from 1016: TikTok moves
+  //                    its buttons up when a post has a bar under it, so this splits the difference)
   arrowShaftHeight: 141,
   arrowHeadHeight: 230,
   arrowTextCenterX: 542,
