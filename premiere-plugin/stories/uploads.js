@@ -1012,10 +1012,30 @@ function fbSetDate(id, ms) {
       if (!cal) return JSON.stringify({ r: "no calendar; numbers showing: " + leaves.map(say).filter((t) => /^\\d{1,2}$/.test(t)).slice(0, 40).join(" ") });
       // which month it shows: the heading ("November 2026"), else the words near the grid
       const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-      const heading = leaves.find((e) => /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}$/i.test(say(e)));
+      // the heading: a piece of text that is just a month and a year, whatever element holds it (a heading, a span,
+      // a bare div...); its box comes from the text itself
+      const MONTH_YEAR = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}$/i;
+      let heading = null;
+      let hb = null;
+      let headingText = "";
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n && !heading; n = walker.nextNode()) {
+        const t = (n.data || "").replace(/\\s+/g, " ").trim();
+        if (!MONTH_YEAR.test(t) || !n.parentElement || !vis(n.parentElement)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const b = range.getBoundingClientRect();
+        if (b.width > 0 && b.height > 0) { heading = n.parentElement; hb = b; headingText = t; }
+      }
+      if (!heading) {
+        // the month and the year in separate pieces ("November" and "2026"): the smallest element holding both
+        const whole = [...document.querySelectorAll("*")].filter((e) => vis(e) && MONTH_YEAR.test((e.textContent || "").replace(/\\s+/g, " ").trim()));
+        const smallest = whole.filter((e) => !whole.some((o) => o !== e && e.contains(o)))[0];
+        if (smallest) { heading = smallest; hb = smallest.getBoundingClientRect(); headingText = (smallest.textContent || "").replace(/\\s+/g, " ").trim(); }
+      }
       let around = cal;
       for (let i = 0; i < 4 && around.parentElement && !/\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}/i.test(around.innerText); i++) around = around.parentElement;
-      const shown = heading ? say(heading) : (around.innerText.match(/\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s*,?\\s*(\\d{4})?/i) || [""])[0];
+      const shown = heading ? headingText : (around.innerText.match(/\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s*,?\\s*(\\d{4})?/i) || [""])[0];
       const sm = MON.indexOf(shown.slice(0, 3).toLowerCase());
       const sy = Number((shown.match(/\\d{4}/) || [year])[0]);
       const wantTotal = Number(year) * 12 + ${d.getMonth()};
@@ -1025,13 +1045,17 @@ function fbSetDate(id, ms) {
         // on the wanted side (the next arrow is on the right, the previous one on the left); the real mouse clicks it
         const dir = wantTotal > haveTotal ? 1 : -1;
         for (const e of document.querySelectorAll('[data-vidauto="nav"]')) e.removeAttribute("data-vidauto");
-        if (!heading) return JSON.stringify({ r: "no month heading to find the arrows by", shown });
-        const hb = heading.getBoundingClientRect();
+        if (!heading) {
+          const months = [...document.querySelectorAll("*")].filter((e) => vis(e) && (e.textContent || "").length < 40 &&
+            /(January|February|March|April|May|June|July|August|September|October|November|December)/.test(e.textContent || "")).slice(0, 8)
+            .map((e) => e.tagName.toLowerCase() + "[" + String(e.className).slice(0, 20) + "]:" + (e.textContent || "").trim().slice(0, 25));
+          return JSON.stringify({ r: "no month heading to find the arrows by; elements showing a month: " + months.join(" | "), shown });
+        }
         const row = (hb.top + hb.bottom) / 2;
         const small = (e, slack) => {
           if (!vis(e) || e.contains(heading)) return false;
           const b = e.getBoundingClientRect();
-          return b.width <= 80 && b.height <= 80 && Math.abs((b.top + b.bottom) / 2 - row) <= slack;
+          return b.width <= 120 && b.height <= 90 && Math.abs((b.top + b.bottom) / 2 - row) <= slack;
         };
         const side = [...document.querySelectorAll("*")].filter((e) => small(e, Math.max(24, hb.height)) &&
           (dir > 0 ? e.getBoundingClientRect().left >= hb.right - 2 && e.getBoundingClientRect().left - hb.right < 420
@@ -1690,7 +1714,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 11-29a, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 11-29b, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
