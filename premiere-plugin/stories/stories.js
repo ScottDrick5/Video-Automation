@@ -105,15 +105,31 @@ function findTab(id) {
   throw new Error("The Chrome tab was closed");
 }
 
+// Chrome can take a moment to list a new window or tab (right after the last story's tab closed, asking for it too
+// soon fails with "Invalid index" / "Can't get object"), so wait a little and try again before giving up.
 function openTab(url) {
-  if (!chrome.windows().length) chrome.Window().make();
-  const w = chrome.windows[0];
-  w.tabs.push(chrome.Tab({ url }));
-  const t = w.tabs[w.tabs.length - 1];
-  const id = t.id();
-  w.activeTabIndex = w.tabs.length; // keep it the visible tab: some pages only work when shown
-  waitLoaded(id);
-  return id;
+  let last = null;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      if (!chrome.windows().length) {
+        chrome.Window().make();
+        wait(1.5);
+      }
+      const w = chrome.windows[0];
+      w.tabs.push(chrome.Tab({ url }));
+      wait(0.5);
+      const t = w.tabs[w.tabs.length - 1];
+      const id = t.id();
+      w.activeTabIndex = w.tabs.length; // keep it the visible tab: some pages only work when shown
+      waitLoaded(id);
+      return id;
+    } catch (e) {
+      if (e instanceof StopRequested) throw e;
+      last = e;
+      wait(2);
+    }
+  }
+  throw last;
 }
 
 function showTab(id) {
@@ -638,7 +654,7 @@ function run(argv) {
   const dates = asked ? R.nextFreeDates(new Date(), taken, asked) : R.weekBatch(new Date(), taken);
   const count = dates.length;
 
-  log("(Get Stories version 11-29a)");
+  log("(Get Stories version 11-29b)");
   log(`=== Getting ${count} stor${count === 1 ? "y" : "ies"} for ${dates.join(", ")}`);
   let posts;
   try {
@@ -664,8 +680,10 @@ function run(argv) {
       return `Stopped by you after ${made} of ${count} stories.${checkTitles()}`;
     }
     let done = false;
-    while (!done && next < picked.length) {
-      const post = picked[next++];
+    let attempt = 0; // tries at the current story
+    while (!done && (attempt > 0 || next < picked.length)) {
+      const post = picked[attempt > 0 ? next - 1 : next++];
+      attempt++;
       try {
         const r = makeStory(post, folder, prompt);
         usedData.stories.push({ id: post.id, redditTitle: post.title, url: post.url, folder, title: r.title, voice: r.voice, made: new Date().toISOString() });
@@ -686,6 +704,13 @@ function run(argv) {
           log(`STOPPED: ${e.message}. Made ${made} of ${count}. Run again after the limit resets.`);
           return `Stopped: ChatGPT limit reached after ${made} of ${count} stories.${checkTitles()}`;
         }
+        // Chrome not ready for a new tab (the story itself is fine): try this same story again, up to 3 times
+        if (attempt < 3 && /invalid index|can.t get object/i.test(String(e.message))) {
+          log(`  ${e.message}: Chrome wasn't ready. Trying this story again...`);
+          wait(5);
+          continue;
+        }
+        attempt = 0;
         log(`  FAILED: ${e.message}. Trying the next story.`);
       }
     }
