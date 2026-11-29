@@ -985,7 +985,7 @@ function fbSetWhen(id, which, text, kind) {
 function fbSetDate(id, ms) {
   const d = new Date(ms);
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  for (let tries = 0; tries < 4; tries++) {
+  for (let tries = 0; tries < 9; tries++) { // (each month arrow press is one more go round)
     fbWhen(id); // marks the date box
     if (!has(id, ['[data-vidauto="date"]'])) throw new Error(`Couldn't find the date box${dump(id)}`);
     if (tries === 0) {
@@ -1010,21 +1010,45 @@ function fbSetDate(id, ms) {
         if (cal) break;
       }
       if (!cal) return JSON.stringify({ r: "no calendar; numbers showing: " + leaves.map(say).filter((t) => /^\\d{1,2}$/.test(t)).slice(0, 40).join(" ") });
-      // which month it shows: the words near the grid
+      // which month it shows: the heading ("November 2026"), else the words near the grid
+      const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+      const heading = leaves.find((e) => /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}$/i.test(say(e)));
       let around = cal;
       for (let i = 0; i < 4 && around.parentElement && !/\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s*,?\\s*\\d{4}/i.test(around.innerText); i++) around = around.parentElement;
-      const shown = (around.innerText.match(/\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s*,?\\s*(\\d{4})?/i) || [""])[0];
-      if (shown && shown.slice(0, 3).toLowerCase() !== month.slice(0, 3).toLowerCase()) {
-        // a different month: click the "next month" arrow (by its label, or else the rightmost unlabelled arrow
-        // above the day numbers)
-        const calTop = cal.getBoundingClientRect().top;
-        const next = [...around.querySelectorAll("[aria-label], button, [role=button]")].find((e) => vis(e) && /next/i.test(e.getAttribute("aria-label") || "")) ||
-          [...around.querySelectorAll("button, [role=button], svg, span, div, i")]
-            .filter((e) => vis(e) && !(e.innerText || "").trim() && e.getBoundingClientRect().width < 48 && e.getBoundingClientRect().top < calTop + 5 && !cal.contains(e))
-            .sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
-        if (!next) return JSON.stringify({ r: "other month", shown });
-        (next.closest("button, [role=button]") || next).dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        return JSON.stringify({ r: "moved", shown });
+      const shown = heading ? say(heading) : (around.innerText.match(/\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s*,?\\s*(\\d{4})?/i) || [""])[0];
+      const sm = MON.indexOf(shown.slice(0, 3).toLowerCase());
+      const sy = Number((shown.match(/\\d{4}/) || [year])[0]);
+      const wantTotal = Number(year) * 12 + ${d.getMonth()};
+      const haveTotal = sy * 12 + sm;
+      if (shown && sm >= 0 && haveTotal !== wantTotal) {
+        // a different month: the arrows sit on the heading's row, one each side of it. Take the outermost small thing
+        // on the wanted side (the next arrow is on the right, the previous one on the left); the real mouse clicks it
+        const dir = wantTotal > haveTotal ? 1 : -1;
+        for (const e of document.querySelectorAll('[data-vidauto="nav"]')) e.removeAttribute("data-vidauto");
+        if (!heading) return JSON.stringify({ r: "no month heading to find the arrows by", shown });
+        const hb = heading.getBoundingClientRect();
+        const row = (hb.top + hb.bottom) / 2;
+        const small = (e, slack) => {
+          if (!vis(e) || e.contains(heading)) return false;
+          const b = e.getBoundingClientRect();
+          return b.width <= 80 && b.height <= 80 && Math.abs((b.top + b.bottom) / 2 - row) <= slack;
+        };
+        const side = [...document.querySelectorAll("*")].filter((e) => small(e, Math.max(24, hb.height)) &&
+          (dir > 0 ? e.getBoundingClientRect().left >= hb.right - 2 && e.getBoundingClientRect().left - hb.right < 420
+            : e.getBoundingClientRect().right <= hb.left + 2 && hb.left - e.getBoundingClientRect().right < 420));
+        side.sort((x, y) => dir > 0 ? y.getBoundingClientRect().right - x.getBoundingClientRect().right
+          : x.getBoundingClientRect().left - y.getBoundingClientRect().left);
+        const arrow = side[0];
+        if (!arrow) {
+          const seen = [...document.querySelectorAll("*")].filter((e) => small(e, 80)).slice(0, 14).map((e) => {
+            const b = e.getBoundingClientRect();
+            return e.tagName.toLowerCase() + (e.getAttribute("aria-label") ? "[" + e.getAttribute("aria-label") + "]" : "") + ":" +
+              say(e).slice(0, 5) + "@" + Math.round(b.left) + "," + Math.round(b.top) + " " + Math.round(b.width) + "x" + Math.round(b.height);
+          });
+          return JSON.stringify({ r: "no month arrow found beside the heading; small things near it: " + seen.join(" | "), shown });
+        }
+        arrow.setAttribute("data-vidauto", "nav");
+        return JSON.stringify({ r: "nav", dir, shown });
       }
       // the day: a cell with that number that isn't greyed out (days from the next or last month)
       const cells = [...cal.querySelectorAll("*")].filter((e) => !e.children.length && vis(e) && say(e) === day);
@@ -1041,7 +1065,12 @@ function fbSetDate(id, ms) {
       return JSON.stringify({ r: "found", shown });
     })()`);
     const res = JSON.parse(r || '{"r":"?"}');
-    if (res.r === "moved") { nap(1); continue; }
+    if (res.r === "nav") {
+      // the month arrow, with the real mouse (a script click doesn't change Business Suite's calendar)
+      realClick(id, ['[data-vidauto="nav"]'], `the calendar's ${res.dir > 0 ? "next" : "previous"}-month arrow`);
+      nap(1.2);
+      continue;
+    }
     if (res.r !== "found") throw new Error(`Couldn't pick ${U.studioDate(ms)} in the calendar (${res.r}${res.shown ? ", it shows " + res.shown : ""})${dump(id)}`);
     realClick(id, ['[data-vidauto="day"]'], `${U.studioDate(ms)} in the calendar`);
     nap(1.5);
@@ -1661,7 +1690,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 11-27a, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 11-29a, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
