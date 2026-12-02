@@ -87,11 +87,24 @@ function skipReason(post, used, nowSeconds) {
   return "";
 }
 
-// The best usable posts, most upvoted first. Returns { picked: [...], skipped: [{post, reason}] }
-function pickStories(posts, used, count, nowSeconds) {
+// Topics that did well on TikTok (most followers per view): weddings, being left out, fairness fights, family secrets.
+// A post whose title has one of these words counts as TOPIC_BOOST times its upvotes when stories are ranked
+const TOPIC_WORDS = ["wedding", "bride", "groom", "bridesmaid", "exclud", "invit", "vacation", "trip", "betray", "secret", "baby", "pregnan", "birthday", "sister", "rent", "deserve"];
+const TOPIC_BOOST = 1.3;
+
+// The topic word a title has, or "" (matched at the start of a word, so "rent" doesn't match "parent")
+function topicWord(title, words) {
+  const t = " " + String(title).toLowerCase().replace(/[^a-z0-9' ]+/g, " ");
+  return (words || TOPIC_WORDS).find((w) => t.includes(" " + w)) || "";
+}
+
+// The best usable posts, most upvoted first (topic words give a mild boost; topics = { words, boost } or null for none).
+// Returns { picked: [...], skipped: [{post, reason}] }
+function pickStories(posts, used, count, nowSeconds, topics) {
   const picked = [];
   const skipped = [];
-  for (const p of [...posts].sort((a, b) => b.score - a.score)) {
+  const rank = (p) => p.score * (topics && topicWord(p.title, topics.words) ? topics.boost || TOPIC_BOOST : 1);
+  for (const p of [...posts].sort((a, b) => rank(b) - rank(a))) {
     if (picked.length >= count) break;
     const reason = skipReason(p, used, nowSeconds);
     if (reason) skipped.push({ post: p, reason });
@@ -264,7 +277,7 @@ function isLimitMessage(text) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    bestDaysFirst,
+    bestDaysFirst, topicWord, TOPIC_WORDS, TOPIC_BOOST,
     SKIP_WARNINGS, MIN_WORDS, MAX_WORDS, cleanPostText, wordCount, contentWarnings, skipReason, pickStories,
     FLAG_TITLE_WORDS, flaggedTitleWord, perspectiveOf, cleanTitle, topPick, favoriteTitle, folderName, nextFreeDates, weekBatch, isVoiceoverFile, voiceOfFile, isLimitMessage,
   };

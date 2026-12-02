@@ -295,3 +295,6 @@ In the **Create captions** window (Transcript tab → CC button), set your usual
 
 **Useful extra info for the next round:** in Premiere, open **Premiere Pro → Keyboard Shortcuts**, search
 for `caption`, and tell Claude which commands show up.
+
+### Topic preference (Get Stories)
+Stories whose Reddit title has a wedding / left-out / fairness word (wedding, exclud, invit, vacation, betray, secret, baby, pregnan, birthday, sister, rent, deserve...) count 1.3x their upvotes when stories are ranked, so a close call goes to those topics. The Friday/Saturday/Monday order is unchanged. To change or turn it off, make `/Users/drick/Documents/AITA/vidauto-topics.json`: `{ "enabled": false }` turns it off; `{ "words": ["wedding", "vacation"], "boost": 1.5 }` sets your own words and strength.

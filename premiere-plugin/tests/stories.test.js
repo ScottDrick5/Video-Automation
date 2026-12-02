@@ -36,6 +36,15 @@ test("pickStories takes the most upvoted usable posts", () => {
   assert.deepStrictEqual(skipped.map((s) => s.post.id), ["2"]);
 });
 
+test("topic words give stories a mild boost", () => {
+  assert.strictEqual(r.topicWord("AITA for skipping my sister's wedding?"), "wedding");
+  assert.strictEqual(r.topicWord("AITA for being a bad parent"), ""); // "rent" inside "parent" doesn't count
+  const posts = [post({ id: "1", score: 500, title: "AITA for being a picky eater" }), post({ id: "2", score: 420, title: "AITA for not inviting her to my wedding" })];
+  assert.deepStrictEqual(r.pickStories(posts, new Set(), 2, now, null).picked.map((p) => p.id), ["1", "2"]);
+  assert.deepStrictEqual(r.pickStories(posts, new Set(), 2, now, { boost: 1.3 }).picked.map((p) => p.id), ["2", "1"]);
+  assert.deepStrictEqual(r.pickStories(posts, new Set(), 2, now, { words: ["picky"], boost: 1.3 }).picked.map((p) => p.id), ["1", "2"]);
+});
+
 test("perspective, title and file names", () => {
   assert.strictEqual(r.perspectiveOf("Perspective: Female\n\nHook options..."), "female");
   assert.strictEqual(r.perspectiveOf("**Perspective:** Male"), "male");

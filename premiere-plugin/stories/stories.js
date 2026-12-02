@@ -12,6 +12,7 @@ const AITA_DIR = "/Users/drick/Documents/AITA";
 const CLIPS_DIR = AITA_DIR + "/New Video Clips";
 const USED_FILE = AITA_DIR + "/vidauto-stories.json"; // stories already made, so none is used twice
 const LOG_FILE = AITA_DIR + "/vidauto-stories-log.txt";
+const TOPICS_FILE = AITA_DIR + "/vidauto-topics.json"; // optional: { "enabled": false } or { "words": [...], "boost": 1.3 }
 const MY_PROMPT = AITA_DIR + "/chatgpt-prompt.txt"; // your own copy of the prompt, if you want to change it
 const DOWNLOADS = HOME + "/Downloads";
 const SUBREDDIT = "BestofRedditorUpdates";
@@ -654,7 +655,7 @@ function run(argv) {
   const dates = asked ? R.nextFreeDates(new Date(), taken, asked) : R.weekBatch(new Date(), taken);
   const count = dates.length;
 
-  log("(Get Stories version 11-29b)");
+  log("(Get Stories version 12-02a)");
   log(`=== Getting ${count} stor${count === 1 ? "y" : "ies"} for ${dates.join(", ")}`);
   let posts;
   try {
@@ -662,7 +663,23 @@ function run(argv) {
   } catch (e) {
     return `Couldn't read Reddit: ${e.message}`;
   }
-  const { picked, skipped } = R.pickStories(posts, used, count * 2, Date.now() / 1000);
+  // topic preference: titles with wedding / left-out / fairness words count a little more than their upvotes
+  let topics = { words: R.TOPIC_WORDS, boost: R.TOPIC_BOOST };
+  try {
+    const mine = JSON.parse(readText(TOPICS_FILE) || "{}");
+    if (mine.enabled === false) topics = null;
+    else {
+      if (Array.isArray(mine.words) && mine.words.length) topics.words = mine.words.map((w) => String(w).toLowerCase());
+      if (Number(mine.boost) > 0) topics.boost = Number(mine.boost);
+    }
+  } catch (e) {
+    log(`  (couldn't read ${TOPICS_FILE}: ${e.message}; using the usual topics)`);
+  }
+  const { picked, skipped } = R.pickStories(posts, used, count * 2, Date.now() / 1000, topics);
+  if (topics) {
+    const liked = picked.filter((p) => R.topicWord(p.title, topics.words));
+    log(`  topic preference on (x${topics.boost}): ${liked.length} of ${picked.length} usable stories match${liked.length ? " (" + liked.slice(0, 5).map((p) => R.topicWord(p.title, topics.words)).join(", ") + ")" : ""}`);
+  }
   log(`Reddit: ${posts.length} posts this week, ${picked.length} usable (skipped ${skipped.length})`);
   skipped.slice(0, 15).forEach((s) => log(`  skipped "${s.post.title.slice(0, 70)}": ${s.reason}`));
 
