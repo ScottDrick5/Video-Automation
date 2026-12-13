@@ -48,7 +48,7 @@ const ARROW_TRACK = 2; // V3
 const ARROW_SECONDS = 5;
 const CLIP_ARROW_AT = 5; // seconds into each clip
 const TICKS_PER_SECOND = 254016000000;
-const PLUGIN_VERSION = "0.9.7";
+const PLUGIN_VERSION = "0.9.8";
 
 const state = { clip: null, transcript: null, cut: null, sequence: null };
 
