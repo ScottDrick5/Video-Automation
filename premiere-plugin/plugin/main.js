@@ -48,7 +48,7 @@ const ARROW_TRACK = 2; // V3
 const ARROW_SECONDS = 5;
 const CLIP_ARROW_AT = 5; // seconds into each clip
 const TICKS_PER_SECOND = 254016000000;
-const PLUGIN_VERSION = "0.9.6";
+const PLUGIN_VERSION = "0.9.7";
 
 const state = { clip: null, transcript: null, cut: null, sequence: null };
 
@@ -587,7 +587,30 @@ async function testExport() {
 async function exportTo(seq, out, presetPath, whole = true) {
   log(`Exporting "${seq.name}" to ${out}`);
   const t0 = Date.now();
-  const ok = await ppro.EncoderManager.getManager().exportSequence(seq, ppro.Constants.ExportType.IMMEDIATELY, out, presetPath, whole);
+  // Premiere's export can hang without ever answering. Watch it: Stop ends the wait at once, and an export that takes
+  // far longer than any normal one (full video 8 min, a clip 5 min) is reported as stuck instead of waiting forever.
+  const limit = (whole ? 8 : 5) * 60 * 1000;
+  let finished = false;
+  const watcher = (async () => {
+    while (!finished) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (finished) return;
+      if (state.stopRequested) throw new Error("Stopped by you (the export may still be running in Premiere: cancel it there)");
+      if (Date.now() - t0 > limit) {
+        throw new Error(`The export of "${seq.name}" has been running ${Math.round((Date.now() - t0) / 60000)} minutes and looks stuck. ` +
+          "Cancel it in Premiere (or quit and reopen Premiere), then run Make videos again; finished videos are kept.");
+      }
+    }
+  })();
+  let ok;
+  try {
+    ok = await Promise.race([
+      ppro.EncoderManager.getManager().exportSequence(seq, ppro.Constants.ExportType.IMMEDIATELY, out, presetPath, whole),
+      watcher,
+    ]);
+  } finally {
+    finished = true;
+  }
   log(`  export finished (${ok}) after ${Math.round((Date.now() - t0) / 1000)}s`);
   if (!ok) throw new Error("Premiere reported the export failed");
 }
