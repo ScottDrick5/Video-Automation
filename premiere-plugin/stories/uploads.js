@@ -332,6 +332,13 @@ function fillAndSchedule(id, item, review, limitShown) {
     }
     // Details -> Video elements -> Checks -> Visibility
     for (let i = 0; i < 3; i++) {
+      // YouTube's newer draft editor has no "Next": it shows "Review and publish", which goes straight to visibility
+      if (!has(id, ["#next-button"]) && has(id, ["#review-and-publish"])) {
+        log('  this editor has no "Next"; pressing "Review and publish"');
+        jsClick(id, ["#review-and-publish"], 'the "Review and publish" button');
+        nap(3);
+        break;
+      }
       try {
         jsClick(id, ["#next-button"], 'the "Next" button');
       } catch (e) {
@@ -1738,7 +1745,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 12-18a, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18b, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
