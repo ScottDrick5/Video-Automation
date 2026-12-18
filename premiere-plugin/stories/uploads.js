@@ -180,10 +180,22 @@ const FIND_JS = `
     return out;
   }
   function visible(e) { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; }
+  function inDialog(e) {
+    for (let n = e; n; ) {
+      if (n.tagName === "YTCP-UPLOADS-DIALOG") return true;
+      n = n.parentNode && n.parentNode.host ? n.parentNode.host : n.parentNode;
+    }
+    return false;
+  }
   function deep(selector) {
     const roots = [document, ...everything(document).filter((e) => e.shadowRoot).map((e) => e.shadowRoot)];
-    for (const r of roots) for (const e of r.querySelectorAll(selector)) if (visible(e)) return e;
-    return null;
+    let first = null;
+    for (const r of roots) for (const e of r.querySelectorAll(selector)) {
+      if (!visible(e)) continue;
+      if (inDialog(e)) return e; // a draft opens as a page with the upload window on top: use the window's own boxes
+      if (!first) first = e;
+    }
+    return first;
   }
   function byText(text) {
     const want = text.toLowerCase();
@@ -317,6 +329,12 @@ function pickFile(path) {
 const NEXT_BUTTON = ["#next-button", "ytcp-button#next-button", "text:Next"];
 
 function fillAndSchedule(id, item, review, limitShown) {
+    // a draft opens as a page first and the upload window (with "Next") appears a few seconds later: wait for it
+    const windowEnd = Date.now() + 45000;
+    while (Date.now() < windowEnd && !has(id, NEXT_BUTTON)) {
+      if (limitShown()) throw new UploadLimit("YouTube says the daily upload limit is reached");
+      nap(1);
+    }
     nap(2);
     log(`  uploading; title: ${setText(id, ["#title-textarea #textbox", "#title-textarea [contenteditable]"], item.title, "the title box")}`);
     // keep your saved default description; change only the credit's name
@@ -335,13 +353,6 @@ function fillAndSchedule(id, item, review, limitShown) {
     }
     // Details -> Video elements -> Checks -> Visibility
     for (let i = 0; i < 3; i++) {
-      // YouTube's newer draft editor has no "Next": it shows "Review and publish", which goes straight to visibility
-      if (!has(id, NEXT_BUTTON) && has(id, ["#review-and-publish"])) {
-        log('  this editor has no "Next"; pressing "Review and publish"');
-        jsClick(id, ["#review-and-publish"], 'the "Review and publish" button');
-        nap(3);
-        break;
-      }
       try {
         jsClick(id, NEXT_BUTTON, 'the "Next" button');
       } catch (e) {
@@ -1756,7 +1767,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 12-18d, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18e, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
