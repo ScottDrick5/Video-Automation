@@ -335,8 +335,12 @@ function fillAndSchedule(id, item, review, limitShown) {
       try {
         jsClick(id, ["#next-button"], 'the "Next" button');
       } catch (e) {
-        // YouTube hides "Next" when it refuses the upload (e.g. the daily limit)
-        if (limitShown() || !has(id, ["#next-button"])) throw new UploadLimit("YouTube stopped the upload (no \"Next\" button; most likely the daily upload limit)");
+        // YouTube hides "Next" when it refuses the upload. Only call it the daily limit when the page says so; a
+        // missing button can also be a page that hasn't finished loading or a window that changed
+        if (limitShown()) throw new UploadLimit("YouTube says the daily upload limit is reached");
+        if (!has(id, ["#next-button"])) {
+          throw new Error(`The "Next" button isn't on the page (YouTube didn't say the daily limit is reached, so this is not treated as the limit)${dump(id)}`);
+        }
         throw e;
       }
       nap(2);
@@ -1734,7 +1738,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 11-29c, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18a, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
@@ -1813,7 +1817,7 @@ function run(argv) {
   }
 
   // YouTube already said "limit reached" today: don't try again until tomorrow
-  if (record.limitHit && record.limitHit[platform] === today && items.length) {
+  if (record.limitSeen && record.limitSeen[platform] === today && items.length) {
     log(`YouTube's daily upload limit was reached earlier today; the ${items.length} waiting video(s) go up on the next run tomorrow.`);
     return `YouTube's daily limit was already reached today; ${items.length} video(s) wait for tomorrow.`;
   }
@@ -1825,7 +1829,7 @@ function run(argv) {
     writeText(UPLOADS_FILE, JSON.stringify(record, null, 2));
   };
   const limitStop = (left) => {
-    record.limitHit = { ...(record.limitHit || {}), [platform]: today };
+    record.limitSeen = { ...(record.limitSeen || {}), [platform]: today };
     writeText(UPLOADS_FILE, JSON.stringify(record, null, 2));
     log(`YouTube's daily upload limit reached after ${done} upload(s) this run; ${left} waiting video(s) go up on the next run (tomorrow).`);
     return `YouTube's daily limit reached after ${done}; ${left} video(s) wait for tomorrow.`;
