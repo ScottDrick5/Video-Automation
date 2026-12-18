@@ -724,7 +724,15 @@ function youtubeFolder(group, remember, review) {
         }
       }
       if (!isOpen) throw new Error(`The draft "${item.title}" didn't open (its details window never appeared)${dump(id)}`);
-      if (fillAndSchedule(id, item, review, limitShown)) {
+      let filled;
+      try {
+        filled = fillAndSchedule(id, item, review, limitShown);
+      } catch (e) {
+        keepOpen = true; // leave the draft's page open so you can see what YouTube is showing
+        e.message += "\n    (the YouTube tab was left open on purpose; close it when you've looked)";
+        throw e;
+      }
+      if (filled) {
         keepOpen = true; // the test: you click Schedule
         pending.delete(item.key);
         return 0;
@@ -1745,7 +1753,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 12-18b, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18c, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
