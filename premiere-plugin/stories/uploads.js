@@ -329,9 +329,10 @@ function pickFile(path) {
 const NEXT_BUTTON = ["#next-button", "ytcp-button#next-button", "text:Next"];
 
 function fillAndSchedule(id, item, review, limitShown) {
-    // a draft opens as a page first and the upload window (with "Next") appears a few seconds later: wait for it
+    // a draft opens as YouTube's editor page (with "Review and publish"); an upload opens as a window (with "Next").
+    // Wait for either to show up
     const windowEnd = Date.now() + 45000;
-    while (Date.now() < windowEnd && !has(id, NEXT_BUTTON)) {
+    while (Date.now() < windowEnd && !has(id, NEXT_BUTTON) && !has(id, ["#review-and-publish"])) {
       if (limitShown()) throw new UploadLimit("YouTube says the daily upload limit is reached");
       nap(1);
     }
@@ -352,6 +353,13 @@ function fillAndSchedule(id, item, review, limitShown) {
       log("  (couldn't tick \"not made for kids\"; leaving your default)");
     }
     // Details -> Video elements -> Checks -> Visibility
+    // the editor page: "Review and publish" opens the upload window (Details step), which has "Next"
+    if (!has(id, NEXT_BUTTON) && has(id, ["#review-and-publish"])) {
+      log('  pressing "Review and publish" to open the upload window');
+      jsClick(id, ["#review-and-publish"], 'the "Review and publish" button');
+      waitFor(id, NEXT_BUTTON, 45, 'The "Next" button (after "Review and publish")');
+      nap(2);
+    }
     for (let i = 0; i < 3; i++) {
       try {
         jsClick(id, NEXT_BUTTON, 'the "Next" button');
@@ -1767,7 +1775,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 12-18e, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18f, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
