@@ -289,7 +289,7 @@ function dump(id) {
   try {
     return "\n    page shows: " + js(id, `(function () { ${FIND_JS}
       return everything(document).filter((e) => visible(e) && /^(BUTTON|YTCP-BUTTON|TP-YT-PAPER-RADIO-BUTTON|INPUT|A)$/.test(e.tagName) || (e.id && visible(e) && /button|input|textbox|radio/i.test(e.id)))
-        .slice(0, 40).map((e) => (e.id ? "#" + e.id : e.tagName.toLowerCase()) + (e.textContent ? " '" + e.textContent.trim().replace(/\\s+/g, " ").slice(0, 30) + "'" : "")).join(" | ");
+        .slice(0, 150).map((e) => (e.id ? "#" + e.id : e.tagName.toLowerCase()) + (e.textContent ? " '" + e.textContent.trim().replace(/\\s+/g, " ").slice(0, 30) + "'" : "")).join(" | ");
     })()`);
   } catch (e) {
     return "";
@@ -313,6 +313,9 @@ function pickFile(path) {
 
 // On YouTube's details window for one video (new upload or draft): title, credit, "not made for kids", then the
 // schedule. review = true stops before the final "Schedule" click and returns true (leave the tab open).
+// YouTube's "Next" button: by its id, or by its visible label if the id changes
+const NEXT_BUTTON = ["#next-button", "ytcp-button#next-button", "text:Next"];
+
 function fillAndSchedule(id, item, review, limitShown) {
     nap(2);
     log(`  uploading; title: ${setText(id, ["#title-textarea #textbox", "#title-textarea [contenteditable]"], item.title, "the title box")}`);
@@ -333,19 +336,19 @@ function fillAndSchedule(id, item, review, limitShown) {
     // Details -> Video elements -> Checks -> Visibility
     for (let i = 0; i < 3; i++) {
       // YouTube's newer draft editor has no "Next": it shows "Review and publish", which goes straight to visibility
-      if (!has(id, ["#next-button"]) && has(id, ["#review-and-publish"])) {
+      if (!has(id, NEXT_BUTTON) && has(id, ["#review-and-publish"])) {
         log('  this editor has no "Next"; pressing "Review and publish"');
         jsClick(id, ["#review-and-publish"], 'the "Review and publish" button');
         nap(3);
         break;
       }
       try {
-        jsClick(id, ["#next-button"], 'the "Next" button');
+        jsClick(id, NEXT_BUTTON, 'the "Next" button');
       } catch (e) {
         // YouTube hides "Next" when it refuses the upload. Only call it the daily limit when the page says so; a
         // missing button can also be a page that hasn't finished loading or a window that changed
         if (limitShown()) throw new UploadLimit("YouTube says the daily upload limit is reached");
-        if (!has(id, ["#next-button"])) {
+        if (!has(id, NEXT_BUTTON)) {
           throw new Error(`The "Next" button isn't on the page (YouTube didn't say the daily limit is reached, so this is not treated as the limit)${dump(id)}`);
         }
         throw e;
@@ -1753,7 +1756,7 @@ function run(argv) {
     const names = [...new Set(gone.map((x) => x.key.split("|")[2]))];
     return `Forgot ${names.length} video(s) on ${plat} in ${folder}${names.length ? ": " + names.join(", ") : ""}. The next run uploads them again.`;
   }
-  log(`(Upload version 12-18c, rules ${U.RULES_VERSION || "old"})`);
+  log(`(Upload version 12-18d, rules ${U.RULES_VERSION || "old"})`);
   if (!["youtube", "facebook", "tiktok"].includes(platform)) return `Uploading to ${platform} isn't built yet.`;
 
   const record = JSON.parse(readText(UPLOADS_FILE) || '{"uploads":[]}');
